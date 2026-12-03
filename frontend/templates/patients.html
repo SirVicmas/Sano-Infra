@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Register Patient - Sano</title>
+</head>
+<body>
+    <h1>Register Patient</h1>
+
+    <!-- Display messages from the Flask application. -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+                <p>{{ message }}</p>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+
+    <!-- Send the patient code to the Flask registration route. -->
+    <form method="POST">
+        <label for="patient_code">Patient Code</label>
+
+        <input
+            type="text"
+            id="patient_code"
+            name="patient_code"
+            maxlength="32"
+            required
+        >
+
+        <button type="submit">Register Patient</button>
+    </form>
+</body>
+</html>
