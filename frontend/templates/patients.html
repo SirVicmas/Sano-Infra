@@ -31,5 +31,27 @@
 
         <button type="submit">Register Patient</button>
     </form>
+
+    <h2>Registered Patients</h2>
+
+    {% if patients %}
+        <table border="1">
+            <tr>
+                <th>ID</th>
+                <th>Patient Code</th>
+                <th>Date Registered</th>
+            </tr>
+
+            {% for patient in patients %}
+                <tr>
+                    <td>{{ patient.id }}</td>
+                    <td>{{ patient.patient_code }}</td>
+                    <td>{{ patient.created_at }}</td>
+                </tr>
+            {% endfor %}
+        </table>
+    {% else %}
+        <p>No patients registered yet.</p>
+    {% endif %}
 </body>
 </html>

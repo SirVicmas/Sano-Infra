@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -37,7 +38,9 @@
             required
         >
 
-        <label for="scheduled_at">Date and Time (East Africa Time, UTC+3)</label>
+        <label for="scheduled_at">
+            Date and Time (East Africa Time, UTC+3)
+        </label>
         <input
             type="datetime-local"
             id="scheduled_at"
@@ -47,5 +50,67 @@
 
         <button type="submit">Create Appointment</button>
     </form>
+
+    <h2>Scheduled Appointments</h2>
+
+    {% if appointments %}
+        <table border="1">
+            <tr>
+                <th>ID</th>
+                <th>Patient Code</th>
+                <th>Clinic</th>
+                <th>Date and Time (EAT)</th>
+                <th>Status</th>
+                <th>Update Status</th>
+            </tr>
+
+            {% for appointment, local_time in appointments %}
+                <tr>
+                    <td>{{ appointment.id }}</td>
+                    <td>{{ appointment.patient.patient_code }}</td>
+                    <td>{{ appointment.clinic }}</td>
+                    <td>{{ local_time.strftime("%Y-%m-%d %H:%M") }}</td>
+                    <td>{{ appointment.status }}</td>
+                    <td>
+                        <!-- Submit a status update for this appointment. -->
+                        <form
+                            method="POST"
+                            action="{{ url_for(
+                                'appointments.update_appointment_status',
+                                appointment_id=appointment.id
+                            ) }}"
+                        >
+                            <select name="status" required>
+                                <option value="scheduled"
+                                    {% if appointment.status == "scheduled" %}selected{% endif %}>
+                                    Scheduled
+                                </option>
+
+                                <option value="confirmed"
+                                    {% if appointment.status == "confirmed" %}selected{% endif %}>
+                                    Confirmed
+                                </option>
+
+                                <option value="completed"
+                                    {% if appointment.status == "completed" %}selected{% endif %}>
+                                    Completed
+                                </option>
+
+                                <option value="cancelled"
+                                    {% if appointment.status == "cancelled" %}selected{% endif %}>
+                                    Cancelled
+                                </option>
+                            </select>
+
+                            <button type="submit">Update Status</button>
+                        </form>
+                    </td>
+                </tr>
+            {% endfor %}
+        </table>
+    {% else %}
+        <p>No appointments scheduled yet.</p>
+    {% endif %}
+
 </body>
 </html>

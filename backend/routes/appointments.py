@@ -20,6 +20,14 @@ appointments_bp = Blueprint("appointments", __name__)
 # Define the timezone used by users.
 EAT = ZoneInfo("Africa/Nairobi")
 
+def to_eat(value):
+    # SQLite may return a UTC timestamp without timezone information.
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+
+    # Convert the timestamp from UTC to East Africa Time.
+    return value.astimezone(EAT)
+
 
 @appointments_bp.route("/appointments", methods=["GET", "POST"])
 def create_appointment():
@@ -80,5 +88,54 @@ def create_appointment():
         flash("Appointment created successfully.", "success")
         return redirect(url_for("appointments.create_appointment"))
 
-    # Display the appointment form.
-    return render_template("appointments.html")
+        # Get all appointments from the database.
+    appointments = db.session.execute(
+        db.select(Appointment).order_by(Appointment.scheduled_at)
+    ).scalars().all()
+
+    # Convert appointment times from UTC to East Africa Time.
+    appointment_rows = [
+        (appointment, to_eat(appointment.scheduled_at))
+        for appointment in appointments
+    ]
+
+    # Display the form and the appointment list.
+    return render_template(
+        "appointments.html",
+        appointments=appointment_rows,
+    )
+
+@appointments_bp.route(
+    "/appointments/<int:appointment_id>/status",
+    methods=["POST"],
+)
+def update_appointment_status(appointment_id):
+    # Find the appointment by its database ID.
+    appointment = db.session.get(Appointment, appointment_id)
+
+    if appointment is None:
+        flash("Appointment not found.", "error")
+        return redirect(url_for("appointments.create_appointment"))
+
+    # Read the new status from the submitted form.
+    new_status = request.form.get("status", "").strip()
+
+    # Define the statuses allowed by the application.
+    allowed_statuses = {
+        "scheduled",
+        "confirmed",
+        "completed",
+        "cancelled",
+    }
+
+    # Reject values that are not allowed.
+    if new_status not in allowed_statuses:
+        flash("Invalid appointment status.", "error")
+        return redirect(url_for("appointments.create_appointment"))
+
+    # Update and save the appointment.
+    appointment.status = new_status
+    db.session.commit()
+
+    flash("Appointment status updated successfully.", "success")
+    return redirect(url_for("appointments.create_appointment"))

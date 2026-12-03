@@ -31,4 +31,10 @@ def register_patient():
         flash("Patient registered successfully.", "success")
         return redirect(url_for("patients.register_patient"))
 
-    return render_template("patients.html")
+        # Get all registered patients from the database.
+    patients = db.session.execute(
+        db.select(Patient).order_by(Patient.id)
+    ).scalars().all()
+
+    # Display the registration form and patient list.
+    return render_template("patients.html", patients=patients)
