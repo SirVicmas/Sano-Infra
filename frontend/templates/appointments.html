@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Create Appointment - Sano</title>
+</head>
+<body>
+    <h1>Create Appointment</h1>
+
+    <!-- Display messages sent by Flask. -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+                <p>{{ message }}</p>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+
+    <!-- Submit appointment details to Flask. -->
+    <form method="POST">
+        <label for="patient_code">Patient Code</label>
+        <input
+            type="text"
+            id="patient_code"
+            name="patient_code"
+            maxlength="32"
+            required
+        >
+
+        <label for="clinic">Clinic</label>
+        <input
+            type="text"
+            id="clinic"
+            name="clinic"
+            maxlength="100"
+            required
+        >
+
+        <label for="scheduled_at">Date and Time (East Africa Time, UTC+3)</label>
+        <input
+            type="datetime-local"
+            id="scheduled_at"
+            name="scheduled_at"
+            required
+        >
+
+        <button type="submit">Create Appointment</button>
+    </form>
+</body>
+</html>

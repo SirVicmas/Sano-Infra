@@ -42,6 +42,12 @@ def create_app(test_config=None):
     # Import and register the patient routes.
     from backend.routes.patients import patients_bp
 
+
+    # Import and register the appointment routes.
+    from backend.routes.appointments import appointments_bp
+
+    # Register the blueprints with the Flask application.
     app.register_blueprint(patients_bp)
+    app.register_blueprint(appointments_bp)
 
     return app
