@@ -14,11 +14,13 @@ from flask import (
 from backend.extensions import db
 from backend.models import Appointment, Patient
 
+
 # Group appointment-related routes.
 appointments_bp = Blueprint("appointments", __name__)
 
 # Define the timezone used by users.
 EAT = ZoneInfo("Africa/Nairobi")
+
 
 def to_eat(value):
     # SQLite may return a UTC timestamp without timezone information.
@@ -40,6 +42,11 @@ def create_appointment():
         # Check that all required values exist.
         if not patient_code or not clinic or not scheduled_at_input:
             flash("All fields are required.", "error")
+            return redirect(url_for("appointments.create_appointment"))
+
+        # Reject clinic names longer than the database column allows.
+        if len(clinic) > 100:
+            flash("Clinic name must be 100 characters or less.", "error")
             return redirect(url_for("appointments.create_appointment"))
 
         # Find the patient by their patient code.
@@ -88,7 +95,7 @@ def create_appointment():
         flash("Appointment created successfully.", "success")
         return redirect(url_for("appointments.create_appointment"))
 
-        # Get all appointments from the database.
+    # Get all appointments from the database.
     appointments = db.session.execute(
         db.select(Appointment).order_by(Appointment.scheduled_at)
     ).scalars().all()
@@ -104,6 +111,7 @@ def create_appointment():
         "appointments.html",
         appointments=appointment_rows,
     )
+
 
 @appointments_bp.route(
     "/appointments/<int:appointment_id>/status",
