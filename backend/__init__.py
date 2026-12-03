@@ -21,6 +21,7 @@ def create_app(test_config=None):
         )
 
     db.init_app(app)
+    from backend import models
     migrate.init_app(app, db)
 
     return app
