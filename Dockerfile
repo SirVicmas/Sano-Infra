@@ -25,5 +25,12 @@ COPY frontend/ ./frontend/
 # Copy the database migration files.
 COPY migrations/ ./migrations/
 
+# Create a system group and an unprivileged application user.
+RUN addgroup --system app \
+    && adduser --system --ingroup app --no-create-home app
+
+# Run the application as the unprivileged user.
+USER app
+
 # Run Gunicorn and listen on port 8000.
 CMD ["gunicorn", "--bind", "0.0.0.0:8000", "backend:create_app()"]

@@ -1,0 +1,50 @@
+# Define the containers that make up the application.
+services:
+
+  # PostgreSQL database service.
+  db:
+    # Use the official PostgreSQL 16 image.
+    image: postgres:16
+
+    # Pass database settings from the local .env file.
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    # Store database files in a named volume.
+    # This keeps data when the database container is replaced.
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    # Check that PostgreSQL is ready to accept connections.
+    healthcheck:
+      # Use $$ so Compose passes the variables to the container.
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Flask web application service.
+  web:
+    # Build the image from the Dockerfile in this directory.
+    build: .
+
+    # Map host port 5000 to container port 8000.
+    ports:
+      - "5000:8000"
+
+    # Pass application settings to the Flask container.
+    environment:
+      # Connect to PostgreSQL using the database service name.
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      SECRET_KEY: ${SECRET_KEY}
+
+    # Start Flask only after PostgreSQL passes its health check.
+    depends_on:
+      db:
+        condition: service_healthy
+
+# Define persistent storage used by the database service.
+volumes:
+  postgres_data:
