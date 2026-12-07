@@ -86,6 +86,7 @@ resource "aws_security_group" "sano_web" {
 
 # Manage the existing Sano web server.
 resource "aws_instance" "sano_web" {
+  iam_instance_profile        = aws_iam_instance_profile.sano_ec2.name
   ami                         = var.ami_id
   instance_type               = var.instance_type
   key_name                    = var.key_name
