@@ -75,3 +75,17 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           aws sts get-caller-identity
+
+      - name: Package Docker image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          set -o pipefail
+          docker save "sano:${{ github.sha }}" | gzip > "sano-${{ github.sha }}.tar.gz"
+
+      - name: Upload Docker image to S3
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          S3_BUCKET: sano-assessment-storage-172680191596-172680191596-eu-west-1-an
+        run: |
+          aws s3 cp "sano-${GITHUB_SHA}.tar.gz" \
+            "s3://${S3_BUCKET}/task6/artifacts/sano-${GITHUB_SHA}.tar.gz"
