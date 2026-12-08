@@ -1,0 +1,11 @@
+groups:
+  - name: host-availability
+    rules:
+      - alert: HostUnavailable
+        expr: up{job="sano-ec2"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Sano EC2 monitoring target is unavailable"
+          description: "Prometheus cannot scrape Node Exporter for 2 minutes."

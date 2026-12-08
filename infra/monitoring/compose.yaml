@@ -1,0 +1,68 @@
+# Monitoring services for the Sano EC2 host.
+services:
+
+  # Export host CPU, memory, disk, and network metrics.
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    container_name: sano-node-exporter
+    restart: unless-stopped
+    mem_limit: 128m
+
+    # Give Node Exporter read-only access to host information.
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/rootfs:ro
+
+    # Tell Node Exporter where to find the host information.
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.sysfs=/host/sys'
+      - '--path.rootfs=/host/rootfs'
+      - '--collector.filesystem.mount-points-exclude=^/(dev|proc|sys|var/lib/docker/.+|var/lib/containerd/.+)($$|/)'
+
+  # Collect and store metrics from monitoring targets.
+  prometheus:
+    image: prom/prometheus:v3.13.6-distroless
+    container_name: sano-prometheus
+    restart: unless-stopped
+    mem_limit: 192m
+
+    # Allow access from the EC2 host through an SSH tunnel.
+    ports:
+      - "127.0.0.1:9090:9090"
+
+    # Load the Prometheus configuration.
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+      - prometheus_data:/prometheus
+
+    # Store metrics for three days.
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=3d'
+
+  # Display metrics from Prometheus.
+  grafana:
+    image: grafana/grafana:12.3.1
+    container_name: sano-grafana
+    restart: unless-stopped
+    env_file:
+      - .grafana.env
+    mem_limit: 192m
+
+    # Allow access through an SSH tunnel.
+    ports:
+      - "127.0.0.1:3000:3000"
+
+    # Keep Grafana data after container replacement.
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+
+# Persistent storage for Prometheus metrics.
+volumes:
+  prometheus_data:
+  grafana_data:
