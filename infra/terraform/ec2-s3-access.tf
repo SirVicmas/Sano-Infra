@@ -47,3 +47,8 @@ resource "aws_iam_role_policy" "sano_ec2_s3" {
   })
 }
 
+# Allow EC2 to register with Systems Manager and receive Run Command.
+resource "aws_iam_role_policy_attachment" "sano_ec2_ssm" {
+  role       = aws_iam_role.sano_ec2.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}

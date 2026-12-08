@@ -1,17 +1,26 @@
+# Name displayed in the GitHub Actions workflow list.
 name: Sano CI
 
+# Define the events that start this workflow.
 on:
+  # Run the workflow when code is pushed to main.
   push:
     branches:
       - main
+
+  # Also run the workflow when a pull request targets main.
   pull_request:
     branches:
       - main
 
 jobs:
+  # JOB 1: Run automated tests.
   test:
     name: Run automated tests
     runs-on: ubuntu-latest
+
+    # Start a temporary PostgreSQL service for the tests.
+    # This database runs on the GitHub Actions runner.
     services:
       postgres:
         image: postgres:16
@@ -20,65 +29,92 @@ jobs:
           POSTGRES_USER: sano
           POSTGRES_PASSWORD: test-password
         ports:
+          # Make PostgreSQL available on port 5432 on the runner.
           - 5432:5432
         options: >-
+          # Check that PostgreSQL is ready to accept connections.
           --health-cmd "pg_isready -U sano -d sano_test"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+
     steps:
+      # Download the repository contents to the runner.
       - name: Check out repository
         uses: actions/checkout@v4
 
+      # Install the Python version used by the project.
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
+      # Install the exact dependency versions and verify package hashes.
       - name: Install dependencies
         run: |
           python -m pip install --require-hashes -r requirements.txt
 
+      # Run the automated tests against the temporary test database.
       - name: Run tests
         env:
+          # Add the repository root to Python's module search path.
           PYTHONPATH: ${{ github.workspace }}
+
+          # Connect the application tests to the PostgreSQL service.
           TEST_DATABASE_URL: postgresql+psycopg://sano:test-password@localhost:5432/sano_test
         run: |
           pytest -v
 
+  # JOB 2: Build the Docker image and upload deployment artifacts.
   build:
     name: Build Docker image
     runs-on: ubuntu-latest
+
+    # Do not build unless the test job succeeds.
     needs: test
+
+    # Give this job only the permissions it needs.
     permissions:
       contents: read
+      # Allow GitHub Actions to request an OIDC token from GitHub.
       id-token: write
+
     steps:
+      # Download the repository contents.
       - name: Check out repository
         uses: actions/checkout@v4
 
+      # Build the Docker image and tag it with the commit SHA.
+      # This makes each image identifiable by its source commit.
       - name: Build Docker image
         run: |
           docker build --tag sano:${{ github.sha }} .
 
+      # Obtain temporary AWS credentials through GitHub OIDC.
+      # Run this step only for pushes to main, not pull requests.
       - name: Configure AWS credentials
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: aws-actions/configure-aws-credentials@v4
         with:
+          # IAM role that trusts the Sano GitHub repository and main branch.
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: eu-west-1
 
+      # Confirm which AWS identity the workflow is using.
       - name: Verify AWS identity
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           aws sts get-caller-identity
 
+      # Save the Docker image as a compressed archive.
+      # pipefail makes the step fail if docker save or gzip fails.
       - name: Package Docker image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           set -o pipefail
           docker save "sano:${{ github.sha }}" | gzip > "sano-${{ github.sha }}.tar.gz"
 
+      # Upload the Docker image archive to the Task 6 S3 artifact path.
       - name: Upload Docker image to S3
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -87,6 +123,8 @@ jobs:
           aws s3 cp "sano-${GITHUB_SHA}.tar.gz" \
             "s3://${S3_BUCKET}/task6/artifacts/sano-${GITHUB_SHA}.tar.gz"
 
+      # Upload the production Docker Compose configuration.
+      # The commit SHA in the filename links it to the image version.
       - name: Upload production Compose file
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -95,48 +133,74 @@ jobs:
           aws s3 cp compose.prod.yaml \
             "s3://${S3_BUCKET}/task6/artifacts/compose.prod-${GITHUB_SHA}.yaml"
 
+  # JOB 3: Deploy the application to the existing EC2 instance.
   deploy:
     name: Deploy to EC2
     runs-on: ubuntu-latest
+
+    # Do not deploy unless the build job succeeds.
     needs: build
+
+    # Only deploy pushes to main.
+    # Pull requests can run tests and build the image, but cannot deploy.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
     permissions:
       contents: read
+      # Allow this job to request temporary AWS credentials through OIDC.
       id-token: write
+
     steps:
+      # Authenticate with AWS using the GitHub OIDC role.
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: eu-west-1
 
+      # Send the deployment script to the EC2 instance through AWS SSM.
       - name: Deploy application
         run: |
+          # Stop the script if a command fails, an unset variable is used,
+          # or a command in a pipeline fails.
           set -euo pipefail
 
+          # Store the commands that will run on the EC2 instance.
           REMOTE_SCRIPT="$(cat <<'REMOTE'
+          # Stop the remote script if a command fails or an unset variable is used.
           set -eu
 
+          # Move to the application deployment directory.
           cd /opt/sano
 
+          # Use the Git commit SHA as the deployment version.
           SHA="__DEPLOY_SHA__"
+
+          # S3 bucket that stores the deployment artifacts.
           BUCKET="sano-assessment-storage-172680191596-172680191596-eu-west-1-an"
 
           echo "Downloading deployment artifacts..."
 
+          # Download the Docker image archive from S3.
           aws s3 cp \
             "s3://${BUCKET}/task6/artifacts/sano-${SHA}.tar.gz" \
             "/opt/sano/sano-${SHA}.tar.gz"
 
+          # Download the production Compose file for this deployment.
           aws s3 cp \
             "s3://${BUCKET}/task6/artifacts/compose.prod-${SHA}.yaml" \
             "/opt/sano/compose.prod.yaml"
 
           echo "Loading Docker image..."
+
+          # Decompress the archive and load the Docker image.
           gzip -dc "/opt/sano/sano-${SHA}.tar.gz" | docker load
 
+          # Make the selected image tag available to Docker Compose.
           export IMAGE_TAG="${SHA}"
 
+          # Define a helper function to use the production Compose file
+          # and the production environment variables for each command.
           compose() {
             docker compose \
               --env-file /opt/sano/.env.prod \
@@ -145,13 +209,19 @@ jobs:
           }
 
           echo "Checking Compose configuration..."
+
+          # Validate the Compose configuration before starting services.
           compose config --quiet
 
           echo "Starting PostgreSQL..."
+
+          # Start the database service first.
           compose up -d db
 
+          # Get the container ID of the PostgreSQL service.
           DB_CID="$(compose ps -q db)"
 
+          # Stop deployment if Docker Compose did not create the container.
           if [ -z "$DB_CID" ]; then
             echo "ERROR: PostgreSQL container was not created."
             exit 1
@@ -159,30 +229,38 @@ jobs:
 
           echo "Waiting for PostgreSQL health check..."
 
+          # Allow up to 24 attempts, with a 5-second delay between checks.
+          # This gives PostgreSQL up to approximately 2 minutes to become healthy.
           attempt=1
           DB_READY=false
 
           while [ "$attempt" -le 24 ]; do
+
+            # Read the health status reported by Docker.
             DB_STATUS="$(docker inspect \
               --format '{{.State.Health.Status}}' \
               "$DB_CID" 2>/dev/null || true)"
 
+            # Continue when PostgreSQL reports healthy.
             if [ "$DB_STATUS" = "healthy" ]; then
               DB_READY=true
               break
             fi
 
+            # Stop immediately if PostgreSQL reports unhealthy.
             if [ "$DB_STATUS" = "unhealthy" ]; then
               echo "ERROR: PostgreSQL is unhealthy."
               compose logs --tail=50 db
               exit 1
             fi
 
+            # Show the current status and wait before checking again.
             echo "PostgreSQL status: ${DB_STATUS:-starting}"
             sleep 5
             attempt=$((attempt + 1))
           done
 
+          # Stop deployment if PostgreSQL did not become healthy in time.
           if [ "$DB_READY" != "true" ]; then
             echo "ERROR: PostgreSQL did not become healthy."
             compose logs --tail=50 db
@@ -190,18 +268,28 @@ jobs:
           fi
 
           echo "Applying database migrations..."
+
+          # Run Flask-Migrate against the production database.
+          # --rm removes the temporary migration container after it exits.
+          # --no-deps prevents Compose from starting additional dependencies.
           compose run --rm --no-deps web \
             flask --app backend:create_app db upgrade
 
           echo "Starting Flask application..."
+
+          # Start or update the Flask application service.
           compose up -d web
 
           echo "Checking application endpoints..."
 
+          # Allow up to 30 attempts, with a 5-second delay between checks.
+          # This gives the application up to approximately 2.5 minutes to respond.
           attempt=1
           APP_READY=false
 
           while [ "$attempt" -le 30 ]; do
+
+            # Check that both application endpoints return successful HTTP responses.
             if curl -fsS http://127.0.0.1:5000/patients >/dev/null 2>&1 \
               && curl -fsS http://127.0.0.1:5000/appointments >/dev/null 2>&1; then
               APP_READY=true
@@ -213,22 +301,30 @@ jobs:
             attempt=$((attempt + 1))
           done
 
+          # Stop deployment if either endpoint fails to respond successfully.
           if [ "$APP_READY" != "true" ]; then
             echo "ERROR: Application health checks failed."
+
+            # Show service status and recent application logs for troubleshooting.
             compose ps
             compose logs --tail=50 web
             exit 1
           fi
 
           echo "Deployment completed successfully."
+
+          # Display the final service status.
           compose ps
           REMOTE
           )"
 
+          # Replace the placeholder in the remote script with this commit's SHA.
           REMOTE_SCRIPT="${REMOTE_SCRIPT//__DEPLOY_SHA__/${GITHUB_SHA}}"
 
           echo "Sending deployment command to EC2..."
 
+          # Ask AWS Systems Manager to run the deployment script on the EC2 instance.
+          # Capture the SSM command ID so its execution can be monitored.
           COMMAND_ID="$(aws ssm send-command \
             --instance-ids i-0d6e5b60a5805acb6 \
             --document-name AWS-RunShellScript \
@@ -239,19 +335,26 @@ jobs:
 
           echo "SSM command ID: ${COMMAND_ID}"
 
+          # Start with a pending status while waiting for the remote command.
           STATUS="Pending"
           INVOCATION=""
 
+          # Check the command status up to 60 times.
+          # Each attempt waits 5 seconds, giving up to approximately 5 minutes.
           for attempt in $(seq 1 60); do
+
+            # Retrieve the command execution result from SSM.
             INVOCATION="$(aws ssm get-command-invocation \
               --command-id "$COMMAND_ID" \
               --instance-id i-0d6e5b60a5805acb6 \
               --output json 2>/dev/null || true)"
 
+            # Read the status if an invocation result is available.
             if [ -n "$INVOCATION" ]; then
               STATUS="$(echo "$INVOCATION" | jq -r '.Status // "Unknown"')"
             fi
 
+            # Stop polling when SSM reports a final status.
             case "$STATUS" in
               Success|Failed|TimedOut|Cancelled|DeliveryTimedOut|ExecutionTimedOut|Undeliverable|Terminated)
                 break
@@ -261,9 +364,11 @@ jobs:
             sleep 5
           done
 
+          # Treat every status other than Success as a failed deployment.
           if [ "$STATUS" != "Success" ]; then
             echo "Deployment failed or timed out. Status: ${STATUS}"
 
+            # Display standard output and errors to help identify the problem.
             if [ -n "$INVOCATION" ]; then
               echo "$INVOCATION" | jq '{
                 Status,
@@ -276,4 +381,6 @@ jobs:
           fi
 
           echo "EC2 deployment output:"
+
+          # Print the output returned by the deployment script.
           echo "$INVOCATION" | jq -r '.StandardOutputContent'

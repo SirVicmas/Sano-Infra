@@ -55,3 +55,38 @@ resource "aws_iam_role_policy" "github_actions_s3" {
     ]
   })
 }
+
+
+# Allow GitHub Actions to run deployment commands on the Sano EC2 instance.
+resource "aws_iam_role_policy" "github_actions_ssm" {
+  name = "sano-github-actions-ssm"
+  role = aws_iam_role.github_actions.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+
+    Statement = [
+      {
+        Effect = "Allow"
+
+        Action = [
+          "ssm:SendCommand"
+        ]
+
+        Resource = [
+          "arn:aws:ec2:eu-west-1:172680191596:instance/i-0d6e5b60a5805acb6",
+          "arn:aws:ssm:eu-west-1::document/AWS-RunShellScript"
+        ]
+      },
+      {
+        Effect = "Allow"
+
+        Action = [
+          "ssm:GetCommandInvocation"
+        ]
+
+        Resource = "*"
+      }
+    ]
+  })
+}

@@ -1,31 +1,64 @@
+# Define the alert rule groups.
 groups:
+  # Alert rules that monitor whether the EC2 host is available.
   - name: host-availability
     rules:
       - alert: HostUnavailable
+        # Trigger when Prometheus cannot scrape the sano-ec2 target.
+        # The value 0 means the target is unavailable.
         expr: up{job="sano-ec2"} == 0
+
+        # The condition must remain true for 2 minutes before firing.
         for: 2m
+
         labels:
+          # Mark this as a critical alert.
           severity: critical
+
         annotations:
+          # Short message shown when the alert fires.
           summary: "Sano EC2 monitoring target is unavailable"
+
+          # More detail about the problem.
           description: "Prometheus cannot scrape Node Exporter for 2 minutes."
 
+  # Alert rules that monitor host memory and CPU usage.
   - name: host-resource-usage
     rules:
       - alert: HighMemoryUsage
+        # Calculate memory usage as a percentage.
+        # MemAvailable_bytes is the memory available for new applications.
+        # MemTotal_bytes is the total physical memory.
+        # Trigger when memory usage is above 85%.
         expr: 100 * (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) > 85
+
+        # The condition must remain true for 5 minutes before firing.
         for: 5m
+
         labels:
+          # Mark this as a warning alert.
           severity: warning
+
         annotations:
           summary: "EC2 memory usage is high"
           description: "EC2 memory usage has remained above 85% for 5 minutes."
 
       - alert: HighCPUUsage
+        # Calculate CPU usage as a percentage.
+        # rate() measures the change in CPU time over the last 5 minutes.
+        # mode="idle" selects CPU time when the CPU is idle.
+        # avg by (instance) calculates the average idle time per instance.
+        # Subtract idle time from 1 to get CPU usage.
+        # Trigger when CPU usage is above 85%.
         expr: 100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 85
+
+        # The condition must remain true for 5 minutes before firing.
         for: 5m
+
         labels:
+          # Mark this as a warning alert.
           severity: warning
+
         annotations:
           summary: "EC2 CPU usage is high"
           description: "EC2 CPU usage has remained above 85% for 5 minutes."
