@@ -9,3 +9,23 @@ groups:
         annotations:
           summary: "Sano EC2 monitoring target is unavailable"
           description: "Prometheus cannot scrape Node Exporter for 2 minutes."
+
+  - name: host-resource-usage
+    rules:
+      - alert: HighMemoryUsage
+        expr: 100 * (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "EC2 memory usage is high"
+          description: "EC2 memory usage has remained above 85% for 5 minutes."
+
+      - alert: HighCPUUsage
+        expr: 100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "EC2 CPU usage is high"
+          description: "EC2 CPU usage has remained above 85% for 5 minutes."
